@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
 llmctl - Comprehensive AI, LLM & Developer Tool Controller for macOS.
-Prevents system slowdown by managing background LLM daemons, editors, and CLI agents on-demand.
+Provides single-command visibility, start/stop control, and memory management
+across all installed AI apps, local LLM servers, coding editors, and CLI agents.
 """
 
 import sys
 import os
 import subprocess
 import time
-import shutil
 
 C_RESET   = "\033[0m"
 C_BOLD    = "\033[1m"
@@ -21,26 +21,6 @@ C_BLUE    = "\033[34m"
 C_MAGENTA = "\033[35m"
 
 HOME = os.path.expanduser("~")
-UID  = os.getuid()
-
-def find_bin(name, extra_paths=None):
-    found = shutil.which(name)
-    if found:
-        return found
-    if extra_paths:
-        for p in extra_paths:
-            expanded = os.path.expanduser(p)
-            if os.path.isfile(expanded) and os.access(expanded, os.X_OK):
-                return expanded
-    return name
-
-# Dynamic path lookups
-OMNIROUTE_BIN = find_bin("omniroute", [f"{HOME}/.nvm/versions/node/v24.18.0/bin/omniroute"])
-LMS_BIN       = find_bin("lms", [f"{HOME}/.lmstudio/bin/lms"])
-OLLAMA_BIN    = find_bin("ollama", ["/usr/local/bin/ollama", "/opt/homebrew/bin/ollama"])
-CODEX_BIN     = find_bin("codex", [f"{HOME}/.nvm/versions/node/v24.18.0/bin/codex"])
-CLAUDE_BIN    = find_bin("claude", [f"{HOME}/.nvm/versions/node/v24.18.0/bin/claude"])
-KIRO_BIN      = find_bin("kiro", ["/usr/local/bin/kiro", "/opt/homebrew/bin/kiro"])
 
 CATEGORIES = {
     "engine": "🧠 LOCAL LLM ENGINES & GATEWAYS",
@@ -51,14 +31,14 @@ CATEGORIES = {
 }
 
 SERVICES = {
-    # 1. Local LLM Engines & Gateways
+    # 1. Local LLMs & Gateways
     "spark": {
         "name": "Spark MLX Server (LLM)",
         "category": "engine",
         "port": 8080,
         "pattern": "spark-mlx-server",
-        "start_cmd": f"test -f '{HOME}/spark-mlx-launcher.sh' && '{HOME}/spark-mlx-launcher.sh' > '{HOME}/.spark-mlx/server-autostart.log' 2>&1 &",
-        "stop_cmd": f"launchctl bootout gui/{UID}/com.spark.mlx.server 2>/dev/null; pkill -9 -f spark-mlx-server 2>/dev/null",
+        "start_cmd": f"/Users/satishgundu/spark-mlx-launcher.sh > {HOME}/.spark-mlx/server-autostart.log 2>&1 &",
+        "stop_cmd": "launchctl bootout gui/501/com.spark.mlx.server 2>/dev/null; pkill -9 -f spark-mlx-server 2>/dev/null",
         "description": "Local Apple Silicon MLX LLM server"
     },
     "ollama": {
@@ -66,7 +46,7 @@ SERVICES = {
         "category": "engine",
         "port": 11434,
         "pattern": "ollama",
-        "start_cmd": f"open -a 'Ollama 2' 2>/dev/null || open -a 'Ollama' 2>/dev/null || nohup '{OLLAMA_BIN}' serve > ~/.ollama/server.log 2>&1 &",
+        "start_cmd": "open -a 'Ollama 2' 2>/dev/null || open -a 'Ollama' 2>/dev/null || nohup /usr/local/bin/ollama serve > ~/.ollama/server.log 2>&1 &",
         "stop_cmd": "killall -9 'Ollama' 2>/dev/null; pkill -9 -f 'Ollama 2' 2>/dev/null; pkill -9 -f 'ollama serve' 2>/dev/null; pkill -9 -f 'ollama' 2>/dev/null",
         "description": "Local Ollama model runner"
     },
@@ -75,8 +55,8 @@ SERVICES = {
         "category": "engine",
         "port": 1234,
         "pattern": "LM Studio",
-        "start_cmd": f"'{LMS_BIN}' server start 2>/dev/null || open -a 'LM Studio'",
-        "stop_cmd": f"'{LMS_BIN}' server stop 2>/dev/null; osascript -e 'quit app \"LM Studio\"' 2>/dev/null; pkill -9 -f 'LM Studio' 2>/dev/null",
+        "start_cmd": f"{HOME}/.lmstudio/bin/lms server start 2>/dev/null || open -a 'LM Studio'",
+        "stop_cmd": f"{HOME}/.lmstudio/bin/lms server stop 2>/dev/null; osascript -e 'quit app \"LM Studio\"' 2>/dev/null; pkill -9 -f 'LM Studio' 2>/dev/null",
         "description": "Local GUI & headless server"
     },
     "locally": {
@@ -92,7 +72,7 @@ SERVICES = {
         "category": "engine",
         "port": 20128,
         "pattern": "omniroute",
-        "start_cmd": f"nohup '{OMNIROUTE_BIN}' > '{HOME}/.omniroute/omniroute.log' 2>&1 &",
+        "start_cmd": f"nohup {HOME}/.nvm/versions/node/v24.18.0/bin/omniroute > {HOME}/.omniroute/omniroute.log 2>&1 &",
         "stop_cmd": "pkill -9 -f 'omniroute' 2>/dev/null",
         "description": "Multi-provider AI routing gateway"
     },
@@ -101,8 +81,8 @@ SERVICES = {
         "category": "engine",
         "port": 18789,
         "pattern": "openclaw-gateway",
-        "start_cmd": f"openclaw gateway --port 18789 > '{HOME}/.openclaw/logs/gateway.log' 2>&1 &",
-        "stop_cmd": f"launchctl bootout gui/{UID}/ai.openclaw.gateway 2>/dev/null; pkill -9 -f openclaw-gateway 2>/dev/null",
+        "start_cmd": f"nohup /opt/homebrew/bin/node {HOME}/.nvm/versions/node/v22.13.0/lib/node_modules/openclaw/dist/index.js gateway --port 18789 > {HOME}/.openclaw/logs/gateway.log 2>&1 &",
+        "stop_cmd": "launchctl bootout gui/501/ai.openclaw.gateway 2>/dev/null; pkill -9 -f openclaw-gateway 2>/dev/null",
         "description": "OpenClaw API bridge"
     },
 
@@ -118,7 +98,7 @@ SERVICES = {
     "cursor": {
         "name": "Cursor AI Editor",
         "category": "editor",
-        "pattern": "Cursor.app/Contents/MacOS/Cursor",
+        "pattern": "Cursor.app",
         "start_cmd": "open -a 'Cursor'",
         "stop_cmd": "osascript -e 'quit app \"Cursor\"' 2>/dev/null; pkill -f 'Cursor.app' 2>/dev/null",
         "description": "AI-first Code Editor"
@@ -126,7 +106,7 @@ SERVICES = {
     "vscode": {
         "name": "Visual Studio Code",
         "category": "editor",
-        "pattern": "Visual Studio Code.app/Contents/MacOS/Electron",
+        "pattern": "Visual Studio Code.app",
         "start_cmd": "open -a 'Visual Studio Code'",
         "stop_cmd": "osascript -e 'quit app \"Visual Studio Code\"' 2>/dev/null",
         "description": "VS Code Editor"
@@ -142,7 +122,7 @@ SERVICES = {
     "kiro_app": {
         "name": "Kiro Desktop App",
         "category": "editor",
-        "pattern": "Kiro.app/Contents/MacOS",
+        "pattern": "Kiro.app",
         "start_cmd": "open -a 'Kiro'",
         "stop_cmd": "osascript -e 'quit app \"Kiro\"' 2>/dev/null; pkill -9 -f 'Kiro.app' 2>/dev/null",
         "description": "Kiro AI Development Studio"
@@ -152,7 +132,7 @@ SERVICES = {
     "claude_app": {
         "name": "Claude Desktop App",
         "category": "assistant",
-        "pattern": "Claude.app/Contents/MacOS/Claude",
+        "pattern": "Claude.app",
         "start_cmd": "open -a 'Claude'",
         "stop_cmd": "osascript -e 'quit app \"Claude\"' 2>/dev/null; pkill -f 'Claude.app' 2>/dev/null",
         "description": "Anthropic Claude Desktop"
@@ -168,7 +148,7 @@ SERVICES = {
     "bionic": {
         "name": "Bionic AI App",
         "category": "assistant",
-        "pattern": "Bionic.app/Contents/MacOS",
+        "pattern": "Bionic.app",
         "start_cmd": "open -a 'Bionic'",
         "stop_cmd": "osascript -e 'quit app \"Bionic\"' 2>/dev/null; pkill -f 'Bionic.app' 2>/dev/null",
         "description": "Bionic AI Assistant"
@@ -176,7 +156,7 @@ SERVICES = {
     "copilot_app": {
         "name": "GitHub Copilot App",
         "category": "assistant",
-        "pattern": "GitHub Copilot.app/Contents/MacOS",
+        "pattern": "GitHub Copilot.app",
         "start_cmd": f"open '{HOME}/Applications/GitHub Copilot.app' 2>/dev/null || open -a 'GitHub Copilot'",
         "stop_cmd": "osascript -e 'quit app \"GitHub Copilot\"' 2>/dev/null; pkill -f 'GitHub Copilot.app' 2>/dev/null",
         "description": "GitHub Copilot Desktop App"
@@ -212,7 +192,7 @@ SERVICES = {
     "docker": {
         "name": "Docker Desktop",
         "category": "infra",
-        "pattern": "Docker.app/Contents/MacOS/Docker",
+        "pattern": "Docker.app",
         "start_cmd": "open -a 'Docker'",
         "stop_cmd": "osascript -e 'quit app \"Docker\"' 2>/dev/null; pkill -f 'Docker.app' 2>/dev/null",
         "description": "Docker Container Engine"
@@ -220,7 +200,7 @@ SERVICES = {
     "github_desktop": {
         "name": "GitHub Desktop",
         "category": "infra",
-        "pattern": "GitHub Desktop.app/Contents/MacOS/GitHub Desktop",
+        "pattern": "GitHub Desktop.app",
         "start_cmd": "open -a 'GitHub Desktop'",
         "stop_cmd": "osascript -e 'quit app \"GitHub Desktop\"' 2>/dev/null",
         "description": "Git GUI Client"
@@ -228,7 +208,7 @@ SERVICES = {
     "anaconda": {
         "name": "Anaconda Navigator",
         "category": "infra",
-        "pattern": "Anaconda-Navigator.app/Contents/MacOS",
+        "pattern": "Anaconda-Navigator.app",
         "start_cmd": "open -a 'Anaconda-Navigator'",
         "stop_cmd": "osascript -e 'quit app \"Anaconda-Navigator\"' 2>/dev/null",
         "description": "Data Science & Python Environment"
@@ -288,6 +268,7 @@ def start_service(key):
         print(f" {C_GREEN}✓ Started{C_RESET} (RAM: ~{status['mem_mb']} MB)")
         return True
     else:
+        # Some commands are hints or open windows async
         print(f" {C_GREEN}✓ Launched{C_RESET}")
         return True
 
@@ -316,7 +297,7 @@ def stop_service(key):
 def keep_only_antigravity():
     print(f"\n{C_BOLD}Shutting down ALL other AI tools, engines, and assistants...{C_RESET}")
     print(f"{C_CYAN}{C_BOLD}Keeping ONLY Antigravity IDE running.{C_RESET}\n")
-    for key in SERVICES:
+    for key, s in SERVICES.items():
         if key == "antigravity":
             continue
         status = get_service_status(key)
@@ -328,6 +309,7 @@ def stop_all_services():
     print(f"\n{C_BOLD}Stopping all AI servers, apps, and platforms...{C_RESET}")
     for key in SERVICES:
         if key == "antigravity":
+            # Don't accidentally kill user's active editor unless explicitly asked
             continue
         stop_service(key)
     print(f"{C_GREEN}{C_BOLD}All external AI services stopped!{C_RESET}\n")
@@ -372,6 +354,7 @@ def print_status_table():
 def disable_autostart_on_reboot():
     print(f"\n{C_BOLD}Disabling Auto-Startup of heavy LLMs and agents on reboot...{C_RESET}")
 
+    # Patch LaunchAgents
     agents = [
         ("com.spark.mlx.server.plist", "Spark MLX"),
         ("ai.openclaw.gateway.plist", "OpenClaw"),
@@ -383,7 +366,7 @@ def disable_autostart_on_reboot():
     for plist_name, label in agents:
         p = os.path.expanduser(f"~/Library/LaunchAgents/{plist_name}")
         if os.path.exists(p):
-            run_quiet(f"launchctl bootout gui/{UID} '{p}' 2>/dev/null")
+            run_quiet(f"launchctl bootout gui/501 {p} 2>/dev/null")
             try:
                 with open(p, "r") as f:
                     content = f.read()
@@ -397,13 +380,15 @@ def disable_autostart_on_reboot():
             except Exception:
                 pass
 
-    run_quiet(f"launchctl disable gui/{UID}/com.ollama.ollama 2>/dev/null")
-    run_quiet(f"launchctl disable gui/{UID}/com.openai.chat-helper 2>/dev/null")
-    run_quiet(f"launchctl disable gui/{UID}/ai.openclaw.gateway 2>/dev/null")
-    run_quiet(f"launchctl disable gui/{UID}/com.gptoss20b 2>/dev/null")
-    run_quiet(f"launchctl disable gui/{UID}/com.spark.mlx.server 2>/dev/null")
+    # Disable launchctl registered services
+    run_quiet("launchctl disable gui/501/com.ollama.ollama 2>/dev/null")
+    run_quiet("launchctl disable gui/501/com.openai.chat-helper 2>/dev/null")
+    run_quiet("launchctl disable gui/501/ai.openclaw.gateway 2>/dev/null")
+    run_quiet("launchctl disable gui/501/com.gptoss20b 2>/dev/null")
+    run_quiet("launchctl disable gui/501/com.spark.mlx.server 2>/dev/null")
     print(f" {C_GREEN}✓{C_RESET} Disabled Ollama, ChatGPT, OpenClaw & Spark in launchctl")
 
+    # Clear Login Items
     run_quiet("osascript -e 'tell application \"System Events\" to delete every login item' 2>/dev/null")
     print(f" {C_GREEN}✓{C_RESET} Cleared all heavy apps from macOS Login Items")
 
@@ -455,6 +440,7 @@ def interactive_menu():
                 print(f"{C_RED}Invalid number.{C_RESET}")
                 time.sleep(0.8)
         else:
+            # Match by name e.g. "chatgpt", "docker", "cursor"
             matched = False
             for k in SERVICES:
                 if choice.lower() in (k, SERVICES[k]["name"].lower()):
@@ -505,8 +491,8 @@ def main():
 Usage:
   llmctl                           Open interactive dashboard
   llmctl status                    View status & memory of all installed tools
-  llmctl solo                      Keep ONLY primary IDE running, shut down everything else
-  llmctl start <app>               Start an app (e.g., llmctl start cursor, llmctl start ollama)
+  llmctl keep-only-antigravity     Keep ONLY Antigravity running, shut down everything else
+  llmctl start <app>               Start an app (e.g., llmctl start cursor, llmctl start chatgpt)
   llmctl stop <app>                Stop an app
   llmctl stop all                  Stop all external AI engines & apps
   llmctl disable-autostart         Block all AI tools from launching on reboot
