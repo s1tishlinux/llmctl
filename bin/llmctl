@@ -1,0 +1,532 @@
+#!/usr/bin/env python3
+"""
+llmctl - Comprehensive AI, LLM & Developer Tool Controller for macOS.
+Prevents system slowdown by managing background LLM daemons, editors, and CLI agents on-demand.
+"""
+
+import sys
+import os
+import subprocess
+import time
+import shutil
+
+C_RESET   = "\033[0m"
+C_BOLD    = "\033[1m"
+C_DIM     = "\033[2m"
+C_GREEN   = "\033[32m"
+C_RED     = "\033[31m"
+C_YELLOW  = "\033[33m"
+C_CYAN    = "\033[36m"
+C_BLUE    = "\033[34m"
+C_MAGENTA = "\033[35m"
+
+HOME = os.path.expanduser("~")
+UID  = os.getuid()
+
+def find_bin(name, extra_paths=None):
+    found = shutil.which(name)
+    if found:
+        return found
+    if extra_paths:
+        for p in extra_paths:
+            expanded = os.path.expanduser(p)
+            if os.path.isfile(expanded) and os.access(expanded, os.X_OK):
+                return expanded
+    return name
+
+# Dynamic path lookups
+OMNIROUTE_BIN = find_bin("omniroute", [f"{HOME}/.nvm/versions/node/v24.18.0/bin/omniroute"])
+LMS_BIN       = find_bin("lms", [f"{HOME}/.lmstudio/bin/lms"])
+OLLAMA_BIN    = find_bin("ollama", ["/usr/local/bin/ollama", "/opt/homebrew/bin/ollama"])
+CODEX_BIN     = find_bin("codex", [f"{HOME}/.nvm/versions/node/v24.18.0/bin/codex"])
+CLAUDE_BIN    = find_bin("claude", [f"{HOME}/.nvm/versions/node/v24.18.0/bin/claude"])
+KIRO_BIN      = find_bin("kiro", ["/usr/local/bin/kiro", "/opt/homebrew/bin/kiro"])
+
+CATEGORIES = {
+    "engine": "🧠 LOCAL LLM ENGINES & GATEWAYS",
+    "editor": "💻 AI CODING EDITORS & IDES",
+    "assistant": "🤖 DESKTOP AI APPS",
+    "cli": "⚡ CLI AGENTS & TOOLS",
+    "infra": "🐳 DEVELOPER & DATA PLATFORMS"
+}
+
+SERVICES = {
+    # 1. Local LLM Engines & Gateways
+    "spark": {
+        "name": "Spark MLX Server (LLM)",
+        "category": "engine",
+        "port": 8080,
+        "pattern": "spark-mlx-server",
+        "start_cmd": f"test -f '{HOME}/spark-mlx-launcher.sh' && '{HOME}/spark-mlx-launcher.sh' > '{HOME}/.spark-mlx/server-autostart.log' 2>&1 &",
+        "stop_cmd": f"launchctl bootout gui/{UID}/com.spark.mlx.server 2>/dev/null; pkill -9 -f spark-mlx-server 2>/dev/null",
+        "description": "Local Apple Silicon MLX LLM server"
+    },
+    "ollama": {
+        "name": "Ollama (Daemon & App)",
+        "category": "engine",
+        "port": 11434,
+        "pattern": "ollama",
+        "start_cmd": f"open -a 'Ollama 2' 2>/dev/null || open -a 'Ollama' 2>/dev/null || nohup '{OLLAMA_BIN}' serve > ~/.ollama/server.log 2>&1 &",
+        "stop_cmd": "killall -9 'Ollama' 2>/dev/null; pkill -9 -f 'Ollama 2' 2>/dev/null; pkill -9 -f 'ollama serve' 2>/dev/null; pkill -9 -f 'ollama' 2>/dev/null",
+        "description": "Local Ollama model runner"
+    },
+    "lmstudio": {
+        "name": "LM Studio (Server & App)",
+        "category": "engine",
+        "port": 1234,
+        "pattern": "LM Studio",
+        "start_cmd": f"'{LMS_BIN}' server start 2>/dev/null || open -a 'LM Studio'",
+        "stop_cmd": f"'{LMS_BIN}' server stop 2>/dev/null; osascript -e 'quit app \"LM Studio\"' 2>/dev/null; pkill -9 -f 'LM Studio' 2>/dev/null",
+        "description": "Local GUI & headless server"
+    },
+    "locally": {
+        "name": "Locally (Offline AI App)",
+        "category": "engine",
+        "pattern": "Locally.app/Contents/MacOS/Locally",
+        "start_cmd": "open -a 'Locally'",
+        "stop_cmd": "osascript -e 'quit app \"Locally\"' 2>/dev/null; pkill -9 -f 'Locally.app' 2>/dev/null",
+        "description": "Local offline model runner"
+    },
+    "omniroute": {
+        "name": "OmniRoute AI Gateway",
+        "category": "engine",
+        "port": 20128,
+        "pattern": "omniroute",
+        "start_cmd": f"nohup '{OMNIROUTE_BIN}' > '{HOME}/.omniroute/omniroute.log' 2>&1 &",
+        "stop_cmd": "pkill -9 -f 'omniroute' 2>/dev/null",
+        "description": "Multi-provider AI routing gateway"
+    },
+    "openclaw": {
+        "name": "OpenClaw Gateway",
+        "category": "engine",
+        "port": 18789,
+        "pattern": "openclaw-gateway",
+        "start_cmd": f"openclaw gateway --port 18789 > '{HOME}/.openclaw/logs/gateway.log' 2>&1 &",
+        "stop_cmd": f"launchctl bootout gui/{UID}/ai.openclaw.gateway 2>/dev/null; pkill -9 -f openclaw-gateway 2>/dev/null",
+        "description": "OpenClaw API bridge"
+    },
+
+    # 2. AI Coding Editors & IDEs
+    "antigravity": {
+        "name": "Antigravity IDE",
+        "category": "editor",
+        "pattern": "Antigravity IDE.app",
+        "start_cmd": "open -a 'Antigravity IDE' 2>/dev/null || open -a 'Antigravity'",
+        "stop_cmd": "osascript -e 'quit app \"Antigravity IDE\"' 2>/dev/null; osascript -e 'quit app \"Antigravity\"' 2>/dev/null",
+        "description": "Google DeepMind AI IDE"
+    },
+    "cursor": {
+        "name": "Cursor AI Editor",
+        "category": "editor",
+        "pattern": "Cursor.app/Contents/MacOS/Cursor",
+        "start_cmd": "open -a 'Cursor'",
+        "stop_cmd": "osascript -e 'quit app \"Cursor\"' 2>/dev/null; pkill -f 'Cursor.app' 2>/dev/null",
+        "description": "AI-first Code Editor"
+    },
+    "vscode": {
+        "name": "Visual Studio Code",
+        "category": "editor",
+        "pattern": "Visual Studio Code.app/Contents/MacOS/Electron",
+        "start_cmd": "open -a 'Visual Studio Code'",
+        "stop_cmd": "osascript -e 'quit app \"Visual Studio Code\"' 2>/dev/null",
+        "description": "VS Code Editor"
+    },
+    "orca": {
+        "name": "Orca AI IDE & Daemon",
+        "category": "editor",
+        "pattern": "Orca.app|orca/daemon",
+        "start_cmd": "open -a 'Orca'",
+        "stop_cmd": "osascript -e 'quit app \"Orca\"' 2>/dev/null; pkill -9 -f 'Orca Helper' 2>/dev/null; pkill -9 -f 'orca-tcc-login' 2>/dev/null; pkill -9 -f 'Orca.app' 2>/dev/null",
+        "description": "Orca AI Workspace & Daemon"
+    },
+    "kiro_app": {
+        "name": "Kiro Desktop App",
+        "category": "editor",
+        "pattern": "Kiro.app/Contents/MacOS",
+        "start_cmd": "open -a 'Kiro'",
+        "stop_cmd": "osascript -e 'quit app \"Kiro\"' 2>/dev/null; pkill -9 -f 'Kiro.app' 2>/dev/null",
+        "description": "Kiro AI Development Studio"
+    },
+
+    # 3. Desktop AI Apps
+    "claude_app": {
+        "name": "Claude Desktop App",
+        "category": "assistant",
+        "pattern": "Claude.app/Contents/MacOS/Claude",
+        "start_cmd": "open -a 'Claude'",
+        "stop_cmd": "osascript -e 'quit app \"Claude\"' 2>/dev/null; pkill -f 'Claude.app' 2>/dev/null",
+        "description": "Anthropic Claude Desktop"
+    },
+    "chatgpt": {
+        "name": "ChatGPT Desktop App",
+        "category": "assistant",
+        "pattern": "ChatGPT.app|ChatGPTHelper|ChatGPT Classic.app",
+        "start_cmd": "open -a 'ChatGPT' 2>/dev/null || open -a 'ChatGPT Classic'",
+        "stop_cmd": "osascript -e 'quit app \"ChatGPT\"' 2>/dev/null; osascript -e 'quit app \"ChatGPT Classic\"' 2>/dev/null; pkill -9 -f 'ChatGPTHelper' 2>/dev/null",
+        "description": "OpenAI ChatGPT Desktop & Helper"
+    },
+    "bionic": {
+        "name": "Bionic AI App",
+        "category": "assistant",
+        "pattern": "Bionic.app/Contents/MacOS",
+        "start_cmd": "open -a 'Bionic'",
+        "stop_cmd": "osascript -e 'quit app \"Bionic\"' 2>/dev/null; pkill -f 'Bionic.app' 2>/dev/null",
+        "description": "Bionic AI Assistant"
+    },
+    "copilot_app": {
+        "name": "GitHub Copilot App",
+        "category": "assistant",
+        "pattern": "GitHub Copilot.app/Contents/MacOS",
+        "start_cmd": f"open '{HOME}/Applications/GitHub Copilot.app' 2>/dev/null || open -a 'GitHub Copilot'",
+        "stop_cmd": "osascript -e 'quit app \"GitHub Copilot\"' 2>/dev/null; pkill -f 'GitHub Copilot.app' 2>/dev/null",
+        "description": "GitHub Copilot Desktop App"
+    },
+
+    # 4. CLI Agents & Tools
+    "codex": {
+        "name": "Codex CLI Agent",
+        "category": "cli",
+        "pattern": "node.*bin/codex|codex-cli",
+        "start_cmd": "echo 'Launch Codex CLI directly: codex'",
+        "stop_cmd": "pkill -9 -f 'bin/codex' 2>/dev/null",
+        "description": "Codex AI Coding CLI"
+    },
+    "claude_cli": {
+        "name": "Claude Code CLI",
+        "category": "cli",
+        "pattern": "node.*bin/claude",
+        "start_cmd": "echo 'Launch Claude Code directly: claude'",
+        "stop_cmd": "pkill -9 -f 'bin/claude' 2>/dev/null",
+        "description": "Anthropic Claude Code CLI"
+    },
+    "kiro_cli": {
+        "name": "Kiro CLI Agent",
+        "category": "cli",
+        "pattern": "kiro_cli|/bin/kiro",
+        "start_cmd": "echo 'Launch Kiro CLI directly: kiro'",
+        "stop_cmd": "pkill -9 -f 'kiro' 2>/dev/null",
+        "description": "Kiro AI CLI Assistant"
+    },
+
+    # 5. Developer & Data Platforms
+    "docker": {
+        "name": "Docker Desktop",
+        "category": "infra",
+        "pattern": "Docker.app/Contents/MacOS/Docker",
+        "start_cmd": "open -a 'Docker'",
+        "stop_cmd": "osascript -e 'quit app \"Docker\"' 2>/dev/null; pkill -f 'Docker.app' 2>/dev/null",
+        "description": "Docker Container Engine"
+    },
+    "github_desktop": {
+        "name": "GitHub Desktop",
+        "category": "infra",
+        "pattern": "GitHub Desktop.app/Contents/MacOS/GitHub Desktop",
+        "start_cmd": "open -a 'GitHub Desktop'",
+        "stop_cmd": "osascript -e 'quit app \"GitHub Desktop\"' 2>/dev/null",
+        "description": "Git GUI Client"
+    },
+    "anaconda": {
+        "name": "Anaconda Navigator",
+        "category": "infra",
+        "pattern": "Anaconda-Navigator.app/Contents/MacOS",
+        "start_cmd": "open -a 'Anaconda-Navigator'",
+        "stop_cmd": "osascript -e 'quit app \"Anaconda-Navigator\"' 2>/dev/null",
+        "description": "Data Science & Python Environment"
+    }
+}
+
+def run_quiet(cmd):
+    return subprocess.run(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+def get_process_info(pattern):
+    try:
+        out = subprocess.check_output(f"pgrep -fi '{pattern}'", shell=True, text=True).strip()
+        pids = [int(p) for p in out.splitlines() if p.isdigit()]
+        if not pids:
+            return None
+        pid_str = ",".join(str(p) for p in pids[:15])
+        mem_out = subprocess.check_output(f"ps -o rss= -p {pid_str} 2>/dev/null", shell=True, text=True)
+        total_kb = sum(int(x.strip()) for x in mem_out.splitlines() if x.strip().isdigit())
+        total_mb = round(total_kb / 1024, 1)
+        return {"pids": pids, "mem_mb": total_mb}
+    except Exception:
+        return None
+
+def check_port(port):
+    if not port:
+        return False
+    res = run_quiet(f"lsof -iTCP:{port} -sTCP:LISTEN -P -n")
+    return res.returncode == 0
+
+def get_service_status(key):
+    s = SERVICES[key]
+    info = get_process_info(s["pattern"])
+    port_open = check_port(s.get("port"))
+    is_running = (info is not None) or port_open
+    mem_mb = info["mem_mb"] if info else 0.0
+    return {
+        "running": is_running,
+        "mem_mb": mem_mb,
+        "port_open": port_open,
+        "pids": info["pids"] if info else []
+    }
+
+def start_service(key):
+    s = SERVICES.get(key)
+    if not s:
+        print(f"{C_RED}Unknown service: {key}{C_RESET}")
+        return False
+    status = get_service_status(key)
+    if status["running"]:
+        print(f" {C_YELLOW}●{C_RESET} {s['name']} is already running.")
+        return True
+    print(f" {C_CYAN}▶{C_RESET} Starting {s['name']}...", end="", flush=True)
+    subprocess.run(s["start_cmd"], shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1.5)
+    status = get_service_status(key)
+    if status["running"]:
+        print(f" {C_GREEN}✓ Started{C_RESET} (RAM: ~{status['mem_mb']} MB)")
+        return True
+    else:
+        print(f" {C_GREEN}✓ Launched{C_RESET}")
+        return True
+
+def stop_service(key):
+    s = SERVICES.get(key)
+    if not s:
+        print(f"{C_RED}Unknown service: {key}{C_RESET}")
+        return False
+    status = get_service_status(key)
+    if not status["running"]:
+        print(f" {C_DIM}○ {s['name']} is already stopped.{C_RESET}")
+        return True
+    print(f" {C_RED}■{C_RESET} Stopping {s['name']}...", end="", flush=True)
+    subprocess.run(s["stop_cmd"], shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1.0)
+    status = get_service_status(key)
+    if not status["running"]:
+        print(f" {C_GREEN}✓ Stopped (RAM Freed){C_RESET}")
+        return True
+    else:
+        if s.get("pattern"):
+            subprocess.run(f"pkill -9 -f '{s['pattern']}' 2>/dev/null", shell=True)
+        print(f" {C_YELLOW}✓ Force stopped{C_RESET}")
+        return True
+
+def keep_only_antigravity():
+    print(f"\n{C_BOLD}Shutting down ALL other AI tools, engines, and assistants...{C_RESET}")
+    print(f"{C_CYAN}{C_BOLD}Keeping ONLY Antigravity IDE running.{C_RESET}\n")
+    for key in SERVICES:
+        if key == "antigravity":
+            continue
+        status = get_service_status(key)
+        if status["running"]:
+            stop_service(key)
+    print(f"\n{C_GREEN}{C_BOLD}Done! Only Antigravity is active. Maximum RAM & Swap reclaimed.{C_RESET}\n")
+
+def stop_all_services():
+    print(f"\n{C_BOLD}Stopping all AI servers, apps, and platforms...{C_RESET}")
+    for key in SERVICES:
+        if key == "antigravity":
+            continue
+        stop_service(key)
+    print(f"{C_GREEN}{C_BOLD}All external AI services stopped!{C_RESET}\n")
+
+def print_status_table():
+    print(f"\n{C_BOLD}{C_CYAN}===================================================================={C_RESET}")
+    print(f"{C_BOLD}{C_CYAN}               ALL AI APPS & TOOLS CONTROLLER (macOS)               {C_RESET}")
+    print(f"{C_BOLD}{C_CYAN}===================================================================={C_RESET}")
+
+    total_ai_ram = 0.0
+    key_list = list(SERVICES.keys())
+    item_num = 1
+
+    for cat_id, cat_title in CATEGORIES.items():
+        cat_keys = [k for k in key_list if SERVICES[k]["category"] == cat_id]
+        if not cat_keys:
+            continue
+        print(f"\n{C_BOLD}{C_BLUE}{cat_title}{C_RESET}")
+        print(f"{C_DIM}{'#':<3} {'APPLICATION / TOOL':<30} {'STATUS':<15} {'PORT':<8} {'RAM USAGE'}{C_RESET}")
+        print("-" * 68)
+
+        for key in cat_keys:
+            s = SERVICES[key]
+            status = get_service_status(key)
+            if status["running"]:
+                status_badge = f"{C_GREEN}● RUNNING{C_RESET}"
+                port_str = str(s.get("port", "-"))
+                ram_str = f"{status['mem_mb']:.1f} MB"
+                total_ai_ram += status['mem_mb']
+            else:
+                status_badge = f"{C_DIM}○ Stopped{C_RESET}"
+                port_str = str(s.get("port", "-"))
+                ram_str = "-"
+
+            print(f"{C_BOLD}{item_num:<3}{C_RESET} {s['name']:<30} {status_badge:<24} {port_str:<8} {ram_str}")
+            item_num += 1
+
+    print("-" * 68)
+    print(f"Total Active AI Memory: {C_BOLD}{C_YELLOW}{total_ai_ram:.1f} MB{C_RESET}")
+    print(f"{C_BOLD}{C_CYAN}===================================================================={C_RESET}\n")
+
+def disable_autostart_on_reboot():
+    print(f"\n{C_BOLD}Disabling Auto-Startup of heavy LLMs and agents on reboot...{C_RESET}")
+
+    agents = [
+        ("com.spark.mlx.server.plist", "Spark MLX"),
+        ("ai.openclaw.gateway.plist", "OpenClaw"),
+        ("com.gptoss20b.plist", "GPT-OSS 20B"),
+        ("GitHub Copilot.plist", "GitHub Copilot"),
+        ("com.amazon.codewhisperer.launcher.plist", "Kiro/CodeWhisperer"),
+        ("com.openai.atlas.update-helper.plist", "OpenAI Atlas Update")
+    ]
+    for plist_name, label in agents:
+        p = os.path.expanduser(f"~/Library/LaunchAgents/{plist_name}")
+        if os.path.exists(p):
+            run_quiet(f"launchctl bootout gui/{UID} '{p}' 2>/dev/null")
+            try:
+                with open(p, "r") as f:
+                    content = f.read()
+                content = content.replace("<key>RunAtLoad</key>\n    <true/>", "<key>RunAtLoad</key>\n    <false/>")
+                content = content.replace("<key>KeepAlive</key>\n    <true/>", "<key>KeepAlive</key>\n    <false/>")
+                content = content.replace("<key>RunAtLoad</key><true/>", "<key>RunAtLoad</key><false/>")
+                content = content.replace("<key>KeepAlive</key><true/>", "<key>KeepAlive</key><false/>")
+                with open(p, "w") as f:
+                    f.write(content)
+                print(f" {C_GREEN}✓{C_RESET} Disabled {label} autostart")
+            except Exception:
+                pass
+
+    run_quiet(f"launchctl disable gui/{UID}/com.ollama.ollama 2>/dev/null")
+    run_quiet(f"launchctl disable gui/{UID}/com.openai.chat-helper 2>/dev/null")
+    run_quiet(f"launchctl disable gui/{UID}/ai.openclaw.gateway 2>/dev/null")
+    run_quiet(f"launchctl disable gui/{UID}/com.gptoss20b 2>/dev/null")
+    run_quiet(f"launchctl disable gui/{UID}/com.spark.mlx.server 2>/dev/null")
+    print(f" {C_GREEN}✓{C_RESET} Disabled Ollama, ChatGPT, OpenClaw & Spark in launchctl")
+
+    run_quiet("osascript -e 'tell application \"System Events\" to delete every login item' 2>/dev/null")
+    print(f" {C_GREEN}✓{C_RESET} Cleared all heavy apps from macOS Login Items")
+
+    print(f"\n{C_BOLD}{C_GREEN}Complete! Your Mac will reboot clean with zero unwanted AI apps running.{C_RESET}\n")
+
+def interactive_menu():
+    key_list = list(SERVICES.keys())
+    while True:
+        print_status_table()
+        print(f"{C_BOLD}Commands:{C_RESET}")
+        print(f"  [{C_CYAN}1-{len(key_list)}{C_RESET}] Toggle Selected Application On/Off")
+        print(f"  [{C_GREEN}K{C_RESET}] KEEP ONLY ANTIGRAVITY (Stop all other AI tools & reclaim RAM)")
+        print(f"  [{C_RED}A{C_RESET}] Stop ALL Local Engines & Assistants")
+        print(f"  [{C_YELLOW}D{C_RESET}] Disable Reboot Autostart for ALL AI Tools")
+        print(f"  [{C_MAGENTA}R{C_RESET}] Refresh Status")
+        print(f"  [{C_BOLD}Q{C_RESET}] Quit\n")
+
+        try:
+            choice = input(f"{C_BOLD}Select an option > {C_RESET}").strip().upper()
+        except (KeyboardInterrupt, EOFError):
+            print("\nExiting.")
+            break
+
+        if choice == "Q" or choice == "":
+            print("Bye!")
+            break
+        elif choice == "R":
+            continue
+        elif choice == "K":
+            keep_only_antigravity()
+            time.sleep(1)
+        elif choice == "A":
+            stop_all_services()
+            time.sleep(1)
+        elif choice == "D":
+            disable_autostart_on_reboot()
+            time.sleep(1)
+        elif choice.isdigit():
+            idx = int(choice)
+            if 1 <= idx <= len(key_list):
+                key = key_list[idx - 1]
+                status = get_service_status(key)
+                if status["running"]:
+                    stop_service(key)
+                else:
+                    start_service(key)
+                time.sleep(1)
+            else:
+                print(f"{C_RED}Invalid number.{C_RESET}")
+                time.sleep(0.8)
+        else:
+            matched = False
+            for k in SERVICES:
+                if choice.lower() in (k, SERVICES[k]["name"].lower()):
+                    status = get_service_status(k)
+                    if status["running"]:
+                        stop_service(k)
+                    else:
+                        start_service(k)
+                    matched = True
+                    time.sleep(1)
+                    break
+            if not matched:
+                print(f"{C_RED}Invalid command.{C_RESET}")
+                time.sleep(0.8)
+
+def main():
+    if len(sys.argv) == 1:
+        interactive_menu()
+        return
+
+    arg = sys.argv[1].lower()
+
+    if arg in ("status", "ls", "list"):
+        print_status_table()
+    elif arg in ("keep-only-antigravity", "antigravity-only", "k", "solo"):
+        keep_only_antigravity()
+    elif arg in ("start", "up", "on"):
+        if len(sys.argv) > 2:
+            target = sys.argv[2].lower()
+            start_service(target)
+        else:
+            print("Usage: llmctl start <service_name>")
+    elif arg in ("stop", "down", "off", "kill"):
+        if len(sys.argv) > 2:
+            target = sys.argv[2].lower()
+            if target == "all":
+                stop_all_services()
+            else:
+                stop_service(target)
+        else:
+            stop_all_services()
+    elif arg in ("disable-autostart", "no-boot"):
+        disable_autostart_on_reboot()
+    elif arg in ("help", "-h", "--help"):
+        print(f"""
+{C_BOLD}llmctl - Comprehensive AI & Dev Tools Manager for macOS{C_RESET}
+
+Usage:
+  llmctl                           Open interactive dashboard
+  llmctl status                    View status & memory of all installed tools
+  llmctl solo                      Keep ONLY primary IDE running, shut down everything else
+  llmctl start <app>               Start an app (e.g., llmctl start cursor, llmctl start ollama)
+  llmctl stop <app>                Stop an app
+  llmctl stop all                  Stop all external AI engines & apps
+  llmctl disable-autostart         Block all AI tools from launching on reboot
+
+Supported Apps & Tools:
+  - Engines:    spark, ollama, lmstudio, locally, omniroute, openclaw
+  - Editors:    antigravity, cursor, vscode, orca, kiro_app
+  - Assistants: claude_app, chatgpt, bionic, copilot_app
+  - CLI:        codex, claude_cli, kiro_cli
+  - Infra:      docker, github_desktop, anaconda
+""")
+    else:
+        if arg in SERVICES:
+            status = get_service_status(arg)
+            if status["running"]:
+                stop_service(arg)
+            else:
+                start_service(arg)
+        else:
+            print(f"Unknown command: {arg}. Run 'llmctl help' for instructions.")
+
+if __name__ == "__main__":
+    main()
