@@ -166,24 +166,24 @@ SERVICES = {
     "codex": {
         "name": "Codex CLI Agent",
         "category": "cli",
-        "pattern": "node.*bin/codex|codex-cli",
-        "start_cmd": "echo 'Launch Codex CLI directly: codex'",
-        "stop_cmd": "pkill -9 -f 'bin/codex' 2>/dev/null",
+        "pattern": "@openai/codex|codex-darwin|codex-cli",
+        "start_cmd": "osascript -e 'tell application \"Terminal\" to activate' -e 'tell application \"Terminal\" to do script \"codex\"'",
+        "stop_cmd": "pkill -9 -f 'codex-darwin' 2>/dev/null; pkill -9 -f '@openai/codex' 2>/dev/null; pkill -9 -f 'bin/codex' 2>/dev/null",
         "description": "Codex AI Coding CLI"
     },
     "claude_cli": {
         "name": "Claude Code CLI",
         "category": "cli",
-        "pattern": "node.*bin/claude",
-        "start_cmd": "echo 'Launch Claude Code directly: claude'",
-        "stop_cmd": "pkill -9 -f 'bin/claude' 2>/dev/null",
+        "pattern": "@anthropic-ai/claude-code|claude.exe",
+        "start_cmd": "osascript -e 'tell application \"Terminal\" to activate' -e 'tell application \"Terminal\" to do script \"claude\"'",
+        "stop_cmd": "pkill -9 -f '@anthropic-ai/claude-code' 2>/dev/null; pkill -9 -f 'bin/claude' 2>/dev/null",
         "description": "Anthropic Claude Code CLI"
     },
     "kiro_cli": {
         "name": "Kiro CLI Agent",
         "category": "cli",
         "pattern": "kiro_cli|/bin/kiro",
-        "start_cmd": "echo 'Launch Kiro CLI directly: kiro'",
+        "start_cmd": "osascript -e 'tell application \"Terminal\" to activate' -e 'tell application \"Terminal\" to do script \"kiro\"'",
         "stop_cmd": "pkill -9 -f 'kiro' 2>/dev/null",
         "description": "Kiro AI CLI Assistant"
     },
