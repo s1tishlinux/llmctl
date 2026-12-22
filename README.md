@@ -7,7 +7,7 @@
 [![Platform: macOS](https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon%20%7C%20Intel-black.svg)](#)
 [![Python: 3.8+](https://img.shields.io/badge/Python-3.8%2B-brightgreen.svg)](#)
 
----
+-----------------#######
 
 ## 🛑 The Problem
 
